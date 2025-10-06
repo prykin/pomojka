@@ -2,9 +2,9 @@ package scheduler
 
 import (
 	"context"
-	"log"
 	"time"
-
+	
+	"pomojka/logger"
 	"pomojka/scanner"
 	"pomojka/storage/postgres"
 )
@@ -24,6 +24,7 @@ func New(scanRoot string, interval time.Duration, store *postgres.Storage) *Sche
 }
 
 func (s *Scheduler) Start(ctx context.Context) {
+	log := logger.Get()
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
 
@@ -34,28 +35,29 @@ func (s *Scheduler) Start(ctx context.Context) {
 		case <-ticker.C:
 			s.runScan()
 		case <-ctx.Done():
-			log.Println("Shutting down scheduler...")
+			log.Info("Shutting down scheduler...")
 			return
 		}
 	}
 }
 
 func (s *Scheduler) runScan() {
-	log.Printf("Starting scan of '%s'...\n", s.scanRoot)
+	log := logger.Get()
+	log.Info("Starting scan", "root", s.scanRoot)
 
 	files, err := scanner.Scan(s.scanRoot)
 	if err != nil {
-		log.Printf("Scan error: %v\n", err)
+		log.Error("Scan error", "error", err)
 		return
 	}
 
-	log.Printf("Found %d files/dirs\n", len(files))
+	log.Info("Scan completed", "files_found", len(files))
 
 	err = s.storage.Save(files)
 	if err != nil {
-		log.Printf("Storage save error: %v\n", err)
+		log.Error("Storage save error", "error", err)
 		return
 	}
 
-	log.Println("Successfully saved to storage")
+	log.Info("Successfully saved to storage")
 }

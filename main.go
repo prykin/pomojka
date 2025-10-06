@@ -3,21 +3,25 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"os/signal"
-	"pomojka/config"
-	"pomojka/scheduler"
-	"pomojka/storage/postgres"
 	"syscall"
 	"time"
+
+	"pomojka/config"
+	"pomojka/logger"
+	"pomojka/scheduler"
+	"pomojka/storage/postgres"
 )
 
 var globalStorage *postgres.Storage
 
 func main() {
+	log := logger.Get()
+
 	cfg := config.Load()
 
 	store, err := postgres.New(fmt.Sprintf("postgres://%s:%s@%s:5432/%s?sslmode=disable",
@@ -26,15 +30,17 @@ func main() {
 		cfg.DbHost,
 		cfg.DbName))
 	if err != nil {
-		log.Fatalf("Failed to connect to db: %v\n", err)
+		log.Error("Failed to connect to db: %v\n", err)
 	}
 	defer store.Close()
 	globalStorage = store
 
 	go func() {
 		http.HandleFunc("/", statusHandler)
-		log.Printf("Serving status on :%s\n", cfg.HTTPPort)
-		log.Fatal(http.ListenAndServe(":"+cfg.HTTPPort, nil))
+		log.Info("Serving", "port", cfg.HTTPPort)
+		if err := http.ListenAndServe(":"+cfg.HTTPPort, nil); !errors.Is(err, http.ErrServerClosed) {
+			log.Error("HTTP server failed", "error", err)
+		}
 	}()
 
 	sched := scheduler.New(cfg.ScanRoot, cfg.ScanInterval, store)
@@ -47,11 +53,16 @@ func main() {
 
 	go func() {
 		<-sigChan
+		log.Info("Received shutdown signal, shutting down gracefully...")
 		cancel()
 	}()
 
-	log.Println("File indexer started. Press Ctrl+C to stop.")
+	log.Info("File indexer started. Press Ctrl+C to stop.",
+		"scan_root", cfg.ScanRoot,
+		"interval", cfg.ScanInterval)
 	sched.Start(ctx)
+
+	log.Info("File indexer stopped")
 }
 
 func statusHandler(w http.ResponseWriter, r *http.Request) {

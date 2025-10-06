@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"database/sql"
+	"pomojka/logger"
 	"pomojka/model"
 
 	_ "github.com/lib/pq"
@@ -41,11 +42,15 @@ func New(connStr string) (*Storage, error) {
 }
 
 func (p *Storage) Save(files []model.FileMeta) error {
+	log := logger.Get()
+
 	tx, err := p.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+
+	log.Debug("Saving files to database", "count", len(files))
 
 	stmt, err := tx.Prepare(`
         INSERT INTO files (path, name, size, mtime, is_dir, updated_at)
