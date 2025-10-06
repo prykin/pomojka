@@ -15,6 +15,8 @@ import (
 	"pomojka/logger"
 	"pomojka/scheduler"
 	"pomojka/storage/postgres"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 var globalStorage *postgres.Storage
@@ -34,6 +36,8 @@ func main() {
 	}
 	defer store.Close()
 	globalStorage = store
+
+	http.Handle("/metrics", promhttp.Handler())
 
 	go func() {
 		http.HandleFunc("/", statusHandler)
