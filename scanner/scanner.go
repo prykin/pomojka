@@ -3,11 +3,12 @@ package scanner
 import (
 	"os"
 	"path/filepath"
-	"pomojka/logger"
-	"pomojka/storage/postgres"
 	"time"
 
+	"pomojka/logger"
 	"pomojka/model"
+	"pomojka/scanner/fsid"
+	"pomojka/storage/postgres"
 )
 
 type Scanner struct {
@@ -42,19 +43,22 @@ func (s *Scanner) Scan(root string) ([]model.FileMeta, error) {
 }
 
 func (s *Scanner) processFile(path string, info os.FileInfo) (*model.FileMeta, error) {
-	var volumeID uint64 = 0 // TODO
-	var fileID uint64 = 0   // TODO
+	fileID, err := fsid.GetFileID(path)
+	if err != nil {
+		// TODO: fallback, path as id
+		return nil, err
+	}
 
 	metadata := model.FileMeta{
 		Path:      path,
 		Name:      info.Name(),
 		Size:      info.Size(),
-		MTime:     info.ModTime(),
+		MTime:     info.ModTime().UTC().Truncate(time.Microsecond),
 		IsDir:     info.IsDir(),
-		VolumeID:  volumeID,
-		FileID:    fileID,
-		CreatedAt: time.Now(),
-		UpdatedAt: time.Now(),
+		VolumeID:  fileID.VolumeID,
+		FileID:    fileID.FileID,
+		CreatedAt: time.Now().UTC(),
+		UpdatedAt: time.Now().UTC(),
 	}
 
 	if !info.IsDir() {

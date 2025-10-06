@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"pomojka/model"
 	"time"
 
 	"pomojka/logger"
@@ -54,7 +55,33 @@ func (s *Scheduler) runScan() {
 
 	log.Info("Scan completed", "files_found", len(files))
 
-	err = s.storage.Save(files)
+	knownFiles, err := s.storage.GetAllFileRecords()
+	if err != nil {
+		log.Error("Failed to load DB states", "error", err)
+		return
+	}
+
+	var filesToSave []model.FileMeta
+
+	for _, curr := range files {
+		if curr.FileID == 0 {
+			// TODO: fallback
+			continue
+		}
+
+		if prevState, exists := knownFiles[curr.FileID]; exists {
+			if prevState.MTime.Equal(curr.MTime) && prevState.Size == curr.Size && prevState.Path == curr.Path {
+				continue
+			}
+			filesToSave = append(filesToSave, curr)
+		} else {
+			filesToSave = append(filesToSave, curr)
+		}
+	}
+
+	log.Info("Saving files...", "files_found", len(filesToSave))
+
+	err = s.storage.Save(filesToSave)
 	if err != nil {
 		log.Error("Storage save error", "error", err)
 		return

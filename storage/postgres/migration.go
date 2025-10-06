@@ -38,6 +38,13 @@ var migrations = []Migration{
             ADD COLUMN IF NOT EXISTS metadata JSONB;
         `,
 	},
+	{
+		ID:   3,
+		Name: "add_file_id_index",
+		Up: `
+			CREATE UNIQUE INDEX idx_file_id ON files(file_id) WHERE file_id IS NOT NULL;
+        `,
+	},
 }
 
 func (p *Storage) RunMigrations() error {

@@ -2,7 +2,10 @@ package postgres
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"time"
+
 	"pomojka/logger"
 	"pomojka/model"
 
@@ -11,6 +14,12 @@ import (
 
 type Storage struct {
 	db *sql.DB
+}
+
+type FileState struct {
+	Path  string
+	MTime time.Time
+	Size  int64
 }
 
 func New(connStr string) (*Storage, error) {
@@ -36,6 +45,11 @@ func New(connStr string) (*Storage, error) {
 func (p *Storage) Save(files []model.FileMeta) error {
 	log := logger.Get()
 
+	if len(files) == 0 {
+		log.Warn("No files to save")
+		return nil
+	}
+
 	tx, err := p.db.Begin()
 	if err != nil {
 		return err
@@ -45,14 +59,17 @@ func (p *Storage) Save(files []model.FileMeta) error {
 	log.Debug("Saving files to database", "count", len(files))
 
 	stmt, err := tx.Prepare(`
-        INSERT INTO files (path, name, size, mtime, is_dir, updated_at)
-        VALUES ($1, $2, $3, $4, $5, NOW())
-        ON CONFLICT (path) DO UPDATE
+        INSERT INTO files (path, name, size, mtime, is_dir, volume_id, file_id, metadata, created_at) 
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+        ON CONFLICT (file_id) WHERE file_id IS NOT NULL DO UPDATE
         SET name = EXCLUDED.name,
+            path = EXCLUDED.path,
             size = EXCLUDED.size,
             mtime = EXCLUDED.mtime,
             is_dir = EXCLUDED.is_dir,
-            updated_at = NOW()
+            volume_id = EXCLUDED.volume_id,
+			metadata = EXCLUDED.metadata,
+			updated_at = NOW()
     `)
 	if err != nil {
 		return err
@@ -60,13 +77,48 @@ func (p *Storage) Save(files []model.FileMeta) error {
 	defer stmt.Close()
 
 	for _, f := range files {
-		_, err := stmt.Exec(f.Path, f.Name, f.Size, f.MTime, f.IsDir)
+		var metadataJSON interface{}
+		if f.Metadata != nil {
+			metadataJSON, err = json.Marshal(f.Metadata)
+			if err != nil {
+				log.Error("Failed to marshal metadata", "path", f.Path, "error", err)
+				metadataJSON = nil
+			}
+		} else {
+			metadataJSON = nil
+		}
+
+		_, err := stmt.Exec(f.Path, f.Name, f.Size, f.MTime.UTC(), f.IsDir, f.VolumeID, f.FileID, metadataJSON)
+
 		if err != nil {
 			return err
 		}
 	}
 
 	return tx.Commit()
+}
+
+func (p *Storage) GetAllFileRecords() (map[uint64]FileState, error) {
+	rows, err := p.db.Query(`
+        SELECT file_id, path, mtime, size 
+        FROM files
+        WHERE file_id IS NOT NULL
+    `)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	states := make(map[uint64]FileState)
+	for rows.Next() {
+		var fileID uint64
+		var state FileState
+		if err := rows.Scan(&fileID, &state.Path, &state.MTime, &state.Size); err != nil {
+			return nil, err
+		}
+		states[fileID] = state
+	}
+	return states, nil
 }
 
 func (p *Storage) GetStats() (int64, error) {
