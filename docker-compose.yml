@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    env_file: .env
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  scanner:
+    build: .
+    env_file: .env
+    volumes:
+      - ${SCAN_ROOT}:${SCAN_ROOT}:ro
+    depends_on:
+      postgres:
+        condition: service_started
+    ports:
+      - "9090:9090"
+
+volumes:
+  postgres_data:
