@@ -3,7 +3,7 @@ package scheduler
 import (
 	"context"
 	"time"
-	
+
 	"pomojka/logger"
 	"pomojka/scanner"
 	"pomojka/storage/postgres"
@@ -45,9 +45,10 @@ func (s *Scheduler) runScan() {
 	log := logger.Get()
 	log.Info("Starting scan", "root", s.scanRoot)
 
-	files, err := scanner.Scan(s.scanRoot)
+	sc := scanner.NewScanner(s.storage)
+	files, err := sc.Scan(s.scanRoot)
 	if err != nil {
-		log.Error("Scan error", "error", err)
+		log.Error("Scan failed", "error", err)
 		return
 	}
 

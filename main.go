@@ -32,7 +32,7 @@ func main() {
 		cfg.DbHost,
 		cfg.DbName))
 	if err != nil {
-		log.Error("Failed to connect to db: %v\n", err)
+		log.Error("Failed to connect to db", "error", err)
 	}
 	defer store.Close()
 	globalStorage = store

@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"database/sql"
+	"fmt"
 	"pomojka/logger"
 	"pomojka/model"
 
@@ -22,23 +23,14 @@ func New(connStr string) (*Storage, error) {
 		return nil, err
 	}
 
-	_, err = db.Exec(`
-        CREATE TABLE IF NOT EXISTS files (
-            id SERIAL PRIMARY KEY,
-            path TEXT NOT NULL UNIQUE,
-            name TEXT NOT NULL,
-            size BIGINT,
-            mtime TIMESTAMP,
-            is_dir BOOLEAN,
-            created_at TIMESTAMP DEFAULT NOW(),
-            updated_at TIMESTAMP DEFAULT NOW()
-        );
-    `)
-	if err != nil {
-		return nil, err
+	storage := &Storage{db: db}
+
+	if err := storage.RunMigrations(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrations failed: %w", err)
 	}
 
-	return &Storage{db: db}, nil
+	return storage, nil
 }
 
 func (p *Storage) Save(files []model.FileMeta) error {
