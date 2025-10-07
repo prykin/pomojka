@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"pomojka/scanner"
 	"syscall"
 	"time"
 
@@ -47,7 +48,7 @@ func main() {
 		}
 	}()
 
-	sched := scheduler.New(cfg.ScanRoot, cfg.ScanInterval, store)
+	sched := scheduler.New(cfg.ScanRoot, cfg.ScanInterval, store, scanner.NewScanner(store))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

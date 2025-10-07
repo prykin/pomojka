@@ -8,6 +8,7 @@ import (
 	"pomojka/logger"
 	"pomojka/model"
 	"pomojka/scanner/fsid"
+	"pomojka/scanner/metadata"
 	"pomojka/storage/postgres"
 )
 
@@ -49,7 +50,7 @@ func (s *Scanner) processFile(path string, info os.FileInfo) (*model.FileMeta, e
 		return nil, err
 	}
 
-	metadata := model.FileMeta{
+	fileMeta := model.FileMeta{
 		Path:      path,
 		Name:      info.Name(),
 		Size:      info.Size(),
@@ -62,9 +63,10 @@ func (s *Scanner) processFile(path string, info os.FileInfo) (*model.FileMeta, e
 	}
 
 	if !info.IsDir() {
-		// TODO: process file metadata
-		metadata.Metadata = nil
+		if meta, err := metadata.ExtractMetadata(path); err == nil {
+			fileMeta.Metadata = meta
+		}
 	}
 
-	return &metadata, nil
+	return &fileMeta, nil
 }

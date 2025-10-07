@@ -14,13 +14,15 @@ type Scheduler struct {
 	scanRoot string
 	interval time.Duration
 	storage  *postgres.Storage
+	scanner  *scanner.Scanner
 }
 
-func New(scanRoot string, interval time.Duration, store *postgres.Storage) *Scheduler {
+func New(scanRoot string, interval time.Duration, store *postgres.Storage, scanner *scanner.Scanner) *Scheduler {
 	return &Scheduler{
 		scanRoot: scanRoot,
 		interval: interval,
 		storage:  store,
+		scanner:  scanner,
 	}
 }
 
@@ -46,8 +48,7 @@ func (s *Scheduler) runScan() {
 	log := logger.Get()
 	log.Info("Starting scan", "root", s.scanRoot)
 
-	sc := scanner.NewScanner(s.storage)
-	files, err := sc.Scan(s.scanRoot)
+	files, err := s.scanner.Scan(s.scanRoot)
 	if err != nil {
 		log.Error("Scan failed", "error", err)
 		return
