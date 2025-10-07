@@ -121,6 +121,49 @@ func (p *Storage) GetAllFileRecords() (map[uint64]FileState, error) {
 	return states, nil
 }
 
+func (p *Storage) FindFilesByMinSize(minSize int64) ([]model.FileMeta, error) {
+	query := `
+        SELECT path, name, size, mtime, is_dir, volume_id, file_id, metadata
+        FROM files
+        WHERE size >= $1
+        ORDER BY size DESC
+        LIMIT 1000
+    `
+
+	rows, err := p.db.Query(query, minSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var files []model.FileMeta
+	for rows.Next() {
+		var fileMeta model.FileMeta
+		var metadataJSON []byte
+		err := rows.Scan(
+			&fileMeta.Path,
+			&fileMeta.Name,
+			&fileMeta.Size,
+			&fileMeta.MTime,
+			&fileMeta.IsDir,
+			&fileMeta.VolumeID,
+			&fileMeta.FileID,
+			&metadataJSON,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		if metadataJSON != nil {
+			json.Unmarshal(metadataJSON, &fileMeta.Metadata)
+		}
+
+		files = append(files, fileMeta)
+	}
+
+	return files, rows.Err()
+}
+
 func (p *Storage) GetStats() (int64, error) {
 	var count int64
 	err := p.db.QueryRow("SELECT COUNT(*) FROM files").Scan(&count)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"pomojka/api"
 	"pomojka/scanner"
 	"syscall"
 	"time"
@@ -37,12 +38,15 @@ func main() {
 	}
 	defer store.Close()
 	globalStorage = store
-
 	http.Handle("/metrics", promhttp.Handler())
 
 	go func() {
 		http.HandleFunc("/", statusHandler)
 		log.Info("Serving", "port", cfg.HTTPPort)
+
+		apiHandlers := api.NewHandlers(store)
+		http.HandleFunc("/files", apiHandlers.FindFilesByMinSize)
+		
 		if err := http.ListenAndServe(":"+cfg.HTTPPort, nil); !errors.Is(err, http.ErrServerClosed) {
 			log.Error("HTTP server failed", "error", err)
 		}
