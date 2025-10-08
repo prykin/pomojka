@@ -2,57 +2,48 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
-	"pomojka/api"
-	"pomojka/scanner"
 	"syscall"
-	"time"
 
+	"pomojka/api"
 	"pomojka/config"
 	"pomojka/logger"
+	"pomojka/scanner"
 	"pomojka/scheduler"
 	"pomojka/storage/postgres"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
-var globalStorage *postgres.Storage
-
 func main() {
 	log := logger.Get()
-
 	cfg := config.Load()
 
-	store, err := postgres.New(fmt.Sprintf("postgres://%s:%s@%s:5432/%s?sslmode=disable",
-		cfg.DbUser,
-		cfg.DbPassword,
-		cfg.DbHost,
-		cfg.DbName))
+	store, err := postgres.New(cfg, log)
 	if err != nil {
 		log.Error("Failed to connect to db", "error", err)
+		return
 	}
 	defer store.Close()
-	globalStorage = store
-	http.Handle("/metrics", promhttp.Handler())
 
 	go func() {
-		http.HandleFunc("/", statusHandler)
-		log.Info("Serving", "port", cfg.HTTPPort)
-
 		apiHandlers := api.NewHandlers(store)
+
+		http.Handle("/metrics", promhttp.Handler())
+		http.HandleFunc("/", apiHandlers.GetStats)
 		http.HandleFunc("/files", apiHandlers.FindFilesByMinSize)
-		
+
+		log.Info("Serving web frontend", "port", cfg.HTTPPort)
+
 		if err := http.ListenAndServe(":"+cfg.HTTPPort, nil); !errors.Is(err, http.ErrServerClosed) {
 			log.Error("HTTP server failed", "error", err)
 		}
 	}()
 
-	sched := scheduler.New(cfg.ScanRoot, cfg.ScanInterval, store, scanner.NewScanner(store))
+	sched := scheduler.New(cfg.ScanRoot, cfg.ScanInterval, store, scanner.NewScanner(store, log), log)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -72,19 +63,4 @@ func main() {
 	sched.Start(ctx)
 
 	log.Info("File indexer stopped")
-}
-
-func statusHandler(w http.ResponseWriter, r *http.Request) {
-	count, err := globalStorage.GetStats()
-	if err != nil {
-		http.Error(w, err.Error(), 500)
-		return
-	}
-
-	cfg := config.Load()
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"scan_root":   cfg.ScanRoot,
-		"total_files": count,
-		"timestamp":   time.Now().Unix(),
-	})
 }

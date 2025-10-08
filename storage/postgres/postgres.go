@@ -4,16 +4,19 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"net/url"
 	"time"
 
-	"pomojka/logger"
+	"pomojka/config"
 	"pomojka/model"
 
 	_ "github.com/lib/pq"
 )
 
 type Storage struct {
-	db *sql.DB
+	db  *sql.DB
+	log *slog.Logger
 }
 
 type FileState struct {
@@ -22,8 +25,22 @@ type FileState struct {
 	Size  int64
 }
 
-func New(connStr string) (*Storage, error) {
-	db, err := sql.Open("postgres", connStr)
+func buildPostgresConnStr(cfg *config.Config) string {
+	u := &url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword(cfg.DbUser, cfg.DbPassword),
+		Host:   cfg.DbHost + ":5432",
+		Path:   cfg.DbName,
+	}
+	q := u.Query()
+	q.Set("sslmode", "disable")
+	u.RawQuery = q.Encode()
+
+	return u.String()
+}
+
+func New(cfg *config.Config, logger *slog.Logger) (*Storage, error) {
+	db, err := sql.Open("postgres", buildPostgresConnStr(cfg))
 	if err != nil {
 		return nil, err
 	}
@@ -32,7 +49,7 @@ func New(connStr string) (*Storage, error) {
 		return nil, err
 	}
 
-	storage := &Storage{db: db}
+	storage := &Storage{db: db, log: logger}
 
 	if err := storage.RunMigrations(); err != nil {
 		db.Close()
@@ -43,10 +60,8 @@ func New(connStr string) (*Storage, error) {
 }
 
 func (p *Storage) Save(files []model.FileMeta) error {
-	log := logger.Get()
-
 	if len(files) == 0 {
-		log.Warn("No files to save")
+		p.log.Warn("No files to save")
 		return nil
 	}
 
@@ -55,9 +70,7 @@ func (p *Storage) Save(files []model.FileMeta) error {
 		return err
 	}
 	defer tx.Rollback()
-
-	log.Debug("Saving files to database", "count", len(files))
-
+	
 	stmt, err := tx.Prepare(`
         INSERT INTO files (path, name, size, mtime, is_dir, volume_id, file_id, metadata, created_at) 
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
@@ -81,7 +94,7 @@ func (p *Storage) Save(files []model.FileMeta) error {
 		if f.Metadata != nil {
 			metadataJSON, err = json.Marshal(f.Metadata)
 			if err != nil {
-				log.Error("Failed to marshal metadata", "path", f.Path, "error", err)
+				p.log.Error("Failed to marshal metadata", "path", f.Path, "error", err)
 				metadataJSON = nil
 			}
 		} else {

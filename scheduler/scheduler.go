@@ -2,10 +2,10 @@ package scheduler
 
 import (
 	"context"
+	"log/slog"
 	"pomojka/model"
 	"time"
 
-	"pomojka/logger"
 	"pomojka/scanner"
 	"pomojka/storage/postgres"
 )
@@ -15,19 +15,20 @@ type Scheduler struct {
 	interval time.Duration
 	storage  *postgres.Storage
 	scanner  *scanner.Scanner
+	log      *slog.Logger
 }
 
-func New(scanRoot string, interval time.Duration, store *postgres.Storage, scanner *scanner.Scanner) *Scheduler {
+func New(scanRoot string, interval time.Duration, store *postgres.Storage, scanner *scanner.Scanner, logger *slog.Logger) *Scheduler {
 	return &Scheduler{
 		scanRoot: scanRoot,
 		interval: interval,
 		storage:  store,
 		scanner:  scanner,
+		log:      logger,
 	}
 }
 
 func (s *Scheduler) Start(ctx context.Context) {
-	log := logger.Get()
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
 
@@ -38,27 +39,26 @@ func (s *Scheduler) Start(ctx context.Context) {
 		case <-ticker.C:
 			s.runScan()
 		case <-ctx.Done():
-			log.Info("Shutting down scheduler...")
+			s.log.Info("Shutting down scheduler...")
 			return
 		}
 	}
 }
 
 func (s *Scheduler) runScan() {
-	log := logger.Get()
-	log.Info("Starting scan", "root", s.scanRoot)
+	s.log.Info("Starting scan", "root", s.scanRoot)
 
 	files, err := s.scanner.Scan(s.scanRoot)
 	if err != nil {
-		log.Error("Scan failed", "error", err)
+		s.log.Error("Scan failed", "error", err)
 		return
 	}
 
-	log.Info("Scan completed", "files_found", len(files))
+	s.log.Info("Scan completed", "files_found", len(files))
 
 	knownFiles, err := s.storage.GetAllFileRecords()
 	if err != nil {
-		log.Error("Failed to load DB states", "error", err)
+		s.log.Error("Failed to load DB states", "error", err)
 		return
 	}
 
@@ -80,13 +80,13 @@ func (s *Scheduler) runScan() {
 		}
 	}
 
-	log.Info("Saving files...", "files_found", len(filesToSave))
+	s.log.Info("Saving files...", "files_found", len(filesToSave))
 
 	err = s.storage.Save(filesToSave)
 	if err != nil {
-		log.Error("Storage save error", "error", err)
+		s.log.Error("Storage save error", "error", err)
 		return
 	}
 
-	log.Info("Successfully saved to storage")
+	s.log.Info("Storage updated")
 }

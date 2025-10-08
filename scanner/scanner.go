@@ -1,11 +1,11 @@
 package scanner
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
 
-	"pomojka/logger"
 	"pomojka/model"
 	"pomojka/scanner/fsid"
 	"pomojka/scanner/metadata"
@@ -14,15 +14,14 @@ import (
 
 type Scanner struct {
 	storage *postgres.Storage
+	log     *slog.Logger
 }
 
-func NewScanner(store *postgres.Storage) *Scanner {
-	return &Scanner{storage: store}
+func NewScanner(store *postgres.Storage, logger *slog.Logger) *Scanner {
+	return &Scanner{storage: store, log: logger}
 }
 
 func (s *Scanner) Scan(root string) ([]model.FileMeta, error) {
-	log := logger.Get()
-
 	var files []model.FileMeta
 
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
@@ -32,7 +31,7 @@ func (s *Scanner) Scan(root string) ([]model.FileMeta, error) {
 
 		meta, err := s.processFile(path, info)
 		if err != nil {
-			log.Warn("Error processing file", "path", path, "error", err)
+			s.log.Warn("Error processing file", "path", path, "error", err)
 			return nil
 		}
 		files = append(files, *meta)

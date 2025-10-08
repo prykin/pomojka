@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"pomojka/storage/postgres"
 	"strconv"
+	"time"
+
+	"pomojka/config"
+	"pomojka/storage/postgres"
 )
 
 type Handlers struct {
@@ -37,4 +40,19 @@ func (h *Handlers) FindFilesByMinSize(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(files)
+}
+
+func (h *Handlers) GetStats(w http.ResponseWriter, r *http.Request) {
+	count, err := h.storage.GetStats()
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+
+	cfg := config.Load()
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"scan_root":   cfg.ScanRoot,
+		"total_files": count,
+		"timestamp":   time.Now().Unix(),
+	})
 }

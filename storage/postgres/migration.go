@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"fmt"
-	"pomojka/logger"
 )
 
 type Migration struct {
@@ -48,7 +47,6 @@ var migrations = []Migration{
 }
 
 func (p *Storage) RunMigrations() error {
-	log := logger.Get()
 	_, err := p.db.Exec(`
         CREATE TABLE IF NOT EXISTS schema_migrations (
             version INT PRIMARY KEY
@@ -68,7 +66,7 @@ func (p *Storage) RunMigrations() error {
 	for _, m := range migrations {
 		actualVersion = m.ID
 		if m.ID > currentVersion {
-			log.Info("Applying migration", "migration_id", m.ID, "migration_name", m.Name)
+			p.log.Info("Applying migration", "migration_id", m.ID, "migration_name", m.Name)
 			_, err := p.db.Exec(m.Up)
 			if err != nil {
 				return fmt.Errorf("migration %d failed: %w", m.ID, err)
@@ -80,6 +78,6 @@ func (p *Storage) RunMigrations() error {
 		}
 	}
 
-	log.Info("Migrations applied.", "actual_version", actualVersion)
+	p.log.Info("Migrations applied.", "actual_version", actualVersion)
 	return nil
 }
