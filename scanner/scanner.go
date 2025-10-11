@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"pomojka/model"
@@ -23,10 +24,23 @@ func NewScanner(store *postgres.Storage, logger *slog.Logger) *Scanner {
 
 func (s *Scanner) Scan(root string) ([]model.FileMeta, error) {
 	var files []model.FileMeta
+	var seenFileIds = make(map[uint64]bool)
 
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
 			return nil
+		}
+
+		if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+			inode := stat.Ino
+			if seenFileIds[inode] {
+				s.log.Debug("Skip duplicate hard link", "path", path)
+				return nil
+			}
+			seenFileIds[inode] = true
 		}
 
 		meta, err := s.processFile(path, info)
