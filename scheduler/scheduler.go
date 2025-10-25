@@ -140,6 +140,7 @@ func (s *Scheduler) runScan() {
 	}
 	scanCounter.WithLabelValues("success").Inc()
 	overallFilesCount.Set(float64(len(files)))
+	updatedFilesCount.Set(float64(len(filesToSave)))
 	fullTime := time.Since(startTimestamp)
 	scanDuration.WithLabelValues("scan_full").Observe(fullTime.Seconds())
 
