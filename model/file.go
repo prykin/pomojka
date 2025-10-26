@@ -10,6 +10,7 @@ type FileMeta struct {
 	IsDir     bool                   `json:"is_dir"`
 	VolumeID  uint64                 `json:"volume_id,omitempty"`
 	FileID    uint64                 `json:"file_id,omitempty"`
+	FileType  string                 `json:"file_type,omitempty"`
 	Metadata  map[string]interface{} `json:"metadata,omitempty"`
 	CreatedAt time.Time              `json:"created_at"`
 	UpdatedAt time.Time              `json:"updated_at"`

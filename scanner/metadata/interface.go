@@ -5,7 +5,7 @@ import (
 )
 
 type MetadataExtractor interface {
-	Supports(ext string) bool
+	Supports(file *os.File) bool
 	Extract(file *os.File) (Metadata, error)
 }
 
