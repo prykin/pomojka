@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"strings"
 	"time"
 
 	"pomojka/config"
@@ -13,6 +14,8 @@ import (
 
 	_ "github.com/lib/pq"
 )
+
+const parametersAmount = 8
 
 type Storage struct {
 	db  *sql.DB
@@ -70,10 +73,75 @@ func (p *Storage) Save(files []model.FileMeta) error {
 		return err
 	}
 	defer tx.Rollback()
-	
-	stmt, err := tx.Prepare(`
-        INSERT INTO files (path, name, size, mtime, is_dir, volume_id, file_id, metadata, created_at) 
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+
+	// Maximum amount of lines in INSERT, 8 parameters
+	const maxLines = 65535
+	const maxFilesPerBatch = maxLines / (parametersAmount + 1)
+
+	for i := 0; i < len(files); i += maxFilesPerBatch {
+		end := i + maxFilesPerBatch
+		if end > len(files) {
+			end = len(files)
+		}
+
+		batch := p.deduplicateByFileID(files[i:end])
+		if err := p.saveBatch(tx, batch); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (p *Storage) deduplicateByFileID(files []model.FileMeta) []model.FileMeta {
+	seen := make(map[uint64]int) // file_id -> index in result
+	result := make([]model.FileMeta, 0, len(files))
+
+	for _, file := range files {
+		if file.FileID == 0 {
+			result = append(result, file)
+		} else if lastIndex, exists := seen[file.FileID]; exists {
+			result[lastIndex] = file
+		} else {
+			seen[file.FileID] = len(result)
+			result = append(result, file)
+		}
+	}
+
+	return result
+}
+
+func (p *Storage) saveBatch(tx *sql.Tx, files []model.FileMeta) error {
+	metadataJSONs := make([]interface{}, len(files))
+	for i, f := range files {
+		if f.Metadata != nil {
+			jsonBytes, err := json.Marshal(f.Metadata)
+			if err != nil {
+				p.log.Error("Failed to marshal sanitized metadata", "path", f.Path, "error", err)
+				metadataJSONs[i] = nil
+			} else {
+				metadataJSONs[i] = string(jsonBytes)
+			}
+		} else {
+			metadataJSONs[i] = nil
+		}
+	}
+
+	query := `INSERT INTO files (path, name, size, mtime, is_dir, volume_id, file_id, metadata, created_at)`
+	values := make([]string, len(files))
+	args := make([]interface{}, 0, len(files)*parametersAmount)
+
+	for i, f := range files {
+		placeholderStart := i*parametersAmount + 1
+		values[i] = fmt.Sprintf("($%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, NOW())",
+			placeholderStart, placeholderStart+1, placeholderStart+2, placeholderStart+3,
+			placeholderStart+4, placeholderStart+5, placeholderStart+6, placeholderStart+7)
+
+		args = append(args, f.Path, f.Name, f.Size, f.MTime.UTC(), f.IsDir, f.VolumeID, f.FileID, metadataJSONs[i])
+	}
+
+	query += " VALUES " + strings.Join(values, ", ")
+	query += `
         ON CONFLICT (file_id) WHERE file_id IS NOT NULL DO UPDATE
         SET name = EXCLUDED.name,
             path = EXCLUDED.path,
@@ -82,33 +150,10 @@ func (p *Storage) Save(files []model.FileMeta) error {
             is_dir = EXCLUDED.is_dir,
             volume_id = EXCLUDED.volume_id,
 			metadata = EXCLUDED.metadata,
-			updated_at = NOW()
-    `)
-	if err != nil {
-		return err
-	}
-	defer stmt.Close()
+			updated_at = NOW()`
 
-	for _, f := range files {
-		var metadataJSON interface{}
-		if f.Metadata != nil {
-			metadataJSON, err = json.Marshal(f.Metadata)
-			if err != nil {
-				p.log.Error("Failed to marshal metadata", "path", f.Path, "error", err)
-				metadataJSON = nil
-			}
-		} else {
-			metadataJSON = nil
-		}
-
-		_, err := stmt.Exec(f.Path, f.Name, f.Size, f.MTime.UTC(), f.IsDir, f.VolumeID, f.FileID, metadataJSON)
-
-		if err != nil {
-			return err
-		}
-	}
-
-	return tx.Commit()
+	_, err := tx.Exec(query, args...)
+	return err
 }
 
 func (p *Storage) GetAllFileRecords() (map[uint64]FileState, error) {
