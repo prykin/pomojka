@@ -2,19 +2,45 @@ package metadata
 
 import (
 	"os"
-	"path/filepath"
 )
 
 var extractorsList []MetadataExtractor
 
 func init() {
 	extractorsList = []MetadataExtractor{
-		&GenericExtractor{},
+		&TextExtractor{},
+		&DocxExtractor{},
+		&SpreadsheetExtractor{},
+		&PresentationExtractor{},
+		&JPEGExtractor{},
+		&PNGExtractor{},
+		&GIFExtractor{},
+		&SVGExtractor{},
+		&BMPExtractor{},
+		&TIFFExtractor{},
+		&HTMLExtractor{},
+		&CSSExtractor{},
+		&JavaScriptExtractor{},
+		&ZIPExtractor{},
+		&RARExtractor{},
+		&MP3Extractor{},
+		&WAVExtractor{},
+		&MP4Extractor{},
+		&AVIExtractor{},
+		&MOVExtractor{},
+		&JSONExtractor{},
+		&XMLExtractor{},
+		&PythonExtractor{},
+		&CPPExtractor{},
+		&ExecutableExtractor{},
+		&BatchExtractor{},
+		&ShellExtractor{},
+		&LogExtractor{},
+		&GenericExtractor{}, // Fallback
 	}
 }
 
 func ExtractMetadata(path string) (Metadata, error) {
-	ext := filepath.Ext(path)
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -22,7 +48,17 @@ func ExtractMetadata(path string) (Metadata, error) {
 	defer file.Close()
 
 	for _, e := range extractorsList {
-		if e.Supports(ext) {
+		// Reset file pointer to beginning for each extractor
+		_, seekErr := file.Seek(0, 0)
+		if seekErr != nil {
+			continue
+		}
+		if e.Supports(file) {
+			// Reset file pointer again before extraction
+			_, seekErr := file.Seek(0, 0)
+			if seekErr != nil {
+				return nil, seekErr
+			}
 			return e.Extract(file)
 		}
 	}
